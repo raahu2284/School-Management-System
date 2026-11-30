@@ -1,7 +1,8 @@
-import 'dotenv/config';
+import './load-env.js';
 import { createApp } from './app.js';
 import { ensureStandardClasses, initDb } from './db.js';
 import { seedIfEmpty } from './seed.js';
+
 
 const PORT = Number(process.env.PORT || 5000);
 

@@ -47,7 +47,14 @@ export function createAuthRouter(_db, { sendOtpEmail = sendVerificationOtp } = {
     try {
       await sendOtpEmail({ to: email, otp, expiresInMinutes: OTP_EXPIRY_MINUTES });
     } catch (error) {
-      return res.status(502).json({ error: 'Could not send verification email. Check mail settings and try again.' });
+      const message = error instanceof Error ? error.message.replace(/[\w.+-]+@[\w.-]+/g, '[email redacted]') : String(error);
+      console.error('[Auth] Verification email delivery failed:', {
+        code: error?.code,
+        responseCode: error?.responseCode,
+        command: error?.command,
+        message,
+      });
+      return res.status(502).json({ error: 'Could not send verification email. Check the backend logs and mail settings, then try again.' });
     }
 
     await MongoEmailOtp.findOneAndUpdate(

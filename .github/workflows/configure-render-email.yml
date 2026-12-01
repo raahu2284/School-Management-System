@@ -14,25 +14,29 @@ jobs:
     steps:
       - name: Validate required secrets
         env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           set -euo pipefail
-          for name in MAIL_FROM RENDER_API_KEY RENDER_SERVICE_ID RESEND_API_KEY; do
+          for name in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN MAIL_FROM RENDER_API_KEY RENDER_SERVICE_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing required GitHub Actions secret: $name"
               exit 1
             fi
           done
 
-      - name: Configure Resend in Render
+      - name: Configure Gmail API in Render
         env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: |
           set -euo pipefail
 
@@ -56,8 +60,27 @@ jobs:
             fi
           }
 
-          set_render_variable RESEND_API_KEY "$RESEND_API_KEY"
+          remove_render_variable() {
+            local key="$1"
+            local status
+            status="$(curl --silent --show-error \
+              --output /dev/null \
+              --write-out '%{http_code}' \
+              --request DELETE \
+              "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/env-vars/${key}" \
+              --header "Authorization: Bearer ${RENDER_API_KEY}")"
+            if [[ "$status" != "204" && "$status" != "404" ]]; then
+              echo "::error::Render rejected removal of the $key variable (HTTP $status)"
+              exit 1
+            fi
+          }
+
+          set_render_variable GOOGLE_CLIENT_ID "$GOOGLE_CLIENT_ID"
+          set_render_variable GOOGLE_CLIENT_SECRET "$GOOGLE_CLIENT_SECRET"
+          set_render_variable GOOGLE_REFRESH_TOKEN "$GOOGLE_REFRESH_TOKEN"
           set_render_variable MAIL_FROM "$MAIL_FROM"
+          remove_render_variable MAIL_PASS
+          remove_render_variable RESEND_API_KEY
 
       - name: Deploy Render service
         env:

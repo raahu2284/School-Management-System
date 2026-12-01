@@ -1,0 +1,80 @@
+name: Configure Render email
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure-email:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required secrets
+        env:
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          set -euo pipefail
+          for name in MAIL_FROM RENDER_API_KEY RENDER_SERVICE_ID RESEND_API_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Configure Resend in Render
+        env:
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          set_render_variable() {
+            local key="$1"
+            local value="$2"
+            local payload
+            local status
+            payload="$(jq -cn --arg value "$value" '{value: $value}')"
+            status="$(curl --silent --show-error \
+              --output /dev/null \
+              --write-out '%{http_code}' \
+              --request PUT \
+              "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/env-vars/${key}" \
+              --header "Authorization: Bearer ${RENDER_API_KEY}" \
+              --header 'Content-Type: application/json' \
+              --data "$payload")"
+            if [[ "$status" != "200" ]]; then
+              echo "::error::Render rejected the $key update (HTTP $status)"
+              exit 1
+            fi
+          }
+
+          set_render_variable RESEND_API_KEY "$RESEND_API_KEY"
+          set_render_variable MAIL_FROM "$MAIL_FROM"
+
+      - name: Deploy Render service
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error \
+            --output /dev/null \
+            --write-out '%{http_code}' \
+            --request POST \
+            "https://api.render.com/v1/services/${RENDER_SERVICE_ID}/deploys" \
+            --header "Authorization: Bearer ${RENDER_API_KEY}" \
+            --header 'Content-Type: application/json' \
+            --data '{}')"
+          if [[ "$status" != "201" && "$status" != "202" ]]; then
+            echo "::error::Render rejected the deploy request (HTTP $status)"
+            exit 1
+          fi
+          echo "Render accepted the deploy request."
